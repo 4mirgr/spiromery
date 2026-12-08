@@ -68,7 +68,7 @@ export function drawChart(canvas, curves, mode, locale) {
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.setLineDash(curve.dashed ? [6, 5] : []);
+    ctx.setLineDash(curve.dash ?? []);
     for (const [i, point] of points.entries()) {
       if (i === 0) ctx.moveTo(x(point), y(point));
       else ctx.lineTo(x(point), y(point));

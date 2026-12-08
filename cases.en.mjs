@@ -76,7 +76,7 @@ const content = {
     questions: [
       ['What can you say before measuring TLC?', ['The ratio of forced expiratory volume in one second to forced vital capacity (FEV₁/FVC) is low, and FVC is low', 'A mixed pattern is confirmed', 'Pure restriction is confirmed'], 'The ratio indicates obstruction. Lung volumes are still needed to explain the reduced FVC.'],
       ['What is the interpretation with lung volume data?', ['Obstruction with air trapping', 'Restriction', 'Mixed impairment'], 'TLC is preserved and RV/TLC is high. A higher residual volume leaves less volume available for vital capacity (VC).'],
-      ['What is a useful clinical next step?', ['Evaluate for chronic obstructive pulmonary disease (COPD) and other causes of obstruction using the history and bronchodilator response', 'Start antifibrotic therapy', 'Use FVC alone to monitor treatment'], 'A functional pattern leaves the underlying cause open. After establishing the disease, consider symptoms, exacerbations and test quality during follow-up.'],
+      ['What is a useful clinical next step?', ['Evaluate for chronic obstructive pulmonary disease (COPD) and other causes of obstruction using the history, exposures and post-bronchodilator ratio', 'Start antifibrotic therapy', 'Use FVC alone to monitor treatment'], 'A post-bronchodilator ratio below 0.70 supports COPD in the appropriate clinical setting. The magnitude of bronchodilator response cannot distinguish asthma from COPD. After establishing the disease, consider symptoms, exacerbations and test quality during follow-up.'],
     ],
     assessment: 'A low ratio, preserved TLC and high RV/TLC support air trapping as the explanation for reduced FVC. Review expiratory maneuver quality, exposures and symptoms.',
   },

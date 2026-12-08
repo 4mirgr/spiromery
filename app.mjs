@@ -8,17 +8,19 @@ import * as faNotebook from './lesson-notes.mjs';
 import * as enNotebook from './lesson-notes.en.mjs';
 import { createTranslator } from './locale.mjs';
 import { expandTerms, renderNotebook, renderSessionContent } from './notebook.mjs';
+import { createProgressStore, isProgressKey } from './progress.mjs';
 
 const main = document.querySelector('main');
-const localKey = 'gerami.spirometry.learn.v1';
-const caseKey = 'gerami.spirometry.cases.v1';
 const languageKey = 'gerami.spirometry.language';
 const languageToggle = document.querySelector('#language-toggle');
 const numberFormatters = { fa: new Intl.NumberFormat('fa-IR'), en: new Intl.NumberFormat('en') };
 let locale = 'fa';
+let storage;
 try {
-  if (localStorage.getItem(languageKey) === 'en') locale = 'en';
+  storage = window.localStorage;
+  if (storage.getItem(languageKey) === 'en') locale = 'en';
 } catch { /* The default language remains available without storage. */ }
+const progress = createProgressStore(storage);
 let t;
 let cases, lessons, modules, references, glossary, sessions, notesByLesson;
 const numberLabel = value => numberFormatters[locale].format(value);
@@ -58,29 +60,24 @@ function applyLocale() {
 
 applyLocale();
 
-try {
-  const saved = JSON.parse(localStorage.getItem(localKey) ?? '[]');
-  if (Array.isArray(saved)) complete = new Set(saved.filter(id => lessons.some(lesson => lesson.id === id)));
-  const savedCases = JSON.parse(localStorage.getItem(caseKey) ?? '{}');
+function loadProgress() {
+  complete = progress.completedLessons(lessons.map(lesson => lesson.id));
+  const changedCases = new Set();
   for (const item of cases) {
-    const step = savedCases?.[item.id];
-    if (Number.isInteger(step) && step > 0 && step <= stages.length) {
-      caseProgress.set(item.id, { step, answer:undefined, mode:'flow' });
-    }
+    const savedStep = progress.caseStep(item.id, stages.length);
+    const state = caseProgress.get(item.id);
+    if (savedStep === (state?.step ?? 0)) continue;
+    caseProgress.set(item.id, { step:savedStep, answer:undefined, mode:state?.mode ?? 'flow' });
+    changedCases.add(item.id);
   }
-} catch { /* Reading remains available when storage is blocked. */ }
-
-function saveCases() {
-  const progress = Object.fromEntries([...caseProgress].filter(([,state]) => state.step > 0)
-    .map(([id,state]) => [id,state.step]));
-  try { localStorage.setItem(caseKey, JSON.stringify(progress)); }
-  catch { /* In-memory progress remains available for this session. */ }
+  return changedCases;
 }
 
+loadProgress();
+
 function completeLesson(id) {
+  progress.completeLesson(id);
   complete.add(id);
-  try { localStorage.setItem(localKey, JSON.stringify([...complete])); }
-  catch { /* In-memory progress remains available for this session. */ }
 }
 
 const button = (href, label, primary = false) => `<a class="btn${primary ? ' primary' : ''}" href="${href}">${label}</a>`;
@@ -174,6 +171,7 @@ function showLesson(lesson) {
   const title = note ? formatNote(note.title) : lesson.title;
   const goal = note ? formatNote(note.goal) : lesson.goal;
   main.innerHTML = head(title, goal, `<a class="back" href="#course">${t('allLessons')}</a>`) + `
+    <button class="btn lesson-quiz-jump" type="button" data-focus-target="lesson-quiz">${t('jumpToQuiz')}</button>
     <div class="read-grid">
       <div class="stack">
         <article class="panel lesson-copy">${article}</article>
@@ -201,15 +199,38 @@ const labNav = active => `<nav class="lab-nav" aria-label="${t('labNav')}">
   <a class="btn" href="#lab/volumes"${active === 'volumes' ? ' aria-current="page"' : ''}>${t('volumes')}</a>
 </nav>`;
 
-function stat(label,value,unit) {
-  return `<div class="stat"><dt>${label}</dt><dd>${value} <small>${unit}</small></dd></div>`;
+const qualityLabels = {
+  acceptable:'qualityAcceptable', unacceptable:'qualityUnacceptable', unusable:'qualityUnusable',
+};
+
+function qualityFlag(result, metric) {
+  if (!result || result.valid) return '';
+  const status = result.quality[metric];
+  return ` <span class="quality-flag" data-quality="${status}" dir="${locale === 'fa' ? 'rtl' : 'ltr'}">${t(qualityLabels[status])}</span>`;
+}
+
+function stat(label,value,unit, result, metric) {
+  const measure = metric ? ` data-measure="${metric}"` : '';
+  return `<div class="stat"${measure}><dt>${label}</dt><dd>${value} <small>${unit}</small>${qualityFlag(result,metric)}</dd></div>`;
+}
+
+function describeTrace(curve) {
+  const reading = (metric, unit = '') => {
+    const text = format(curve[metric]) + unit;
+    return curve.valid
+      ? text
+      : t('chartMeasurementWithQuality', { reading:text, status:t(qualityLabels[curve.quality[metric]]) });
+  };
+  return t('chartTraceSummary', {
+    trace:curve.label, fev:reading('fev1',' L'), fvc:reading('fvc',' L'), ratio:reading('ratio'),
+  });
 }
 
 function drawMonitor(target, { before, after, reference, mode, modelLabel = t('maneuverCurve') }, onMode) {
   const curves = [];
-  if (reference) curves.push({ ...reference,color:colors.reference,label:t('normalReference'),dashed:true });
-  curves.push({ ...before,color:colors.before,label:t('baselineManeuver') });
-  if (after) curves.push({ ...after,color:colors.after,label:t('afterDrug') });
+  if (reference) curves.push({ ...reference,color:colors.reference,label:t('normalReference'),line:'dotted',dash:[2,5] });
+  curves.push({ ...before,color:colors.before,label:t('baselineManeuver'),line:'solid',dash:[] });
+  if (after) curves.push({ ...after,color:colors.after,label:t('afterDrug'),line:'dashed',dash:[10,5] });
   // Values on the monitor continue to describe the base trace when an overlay is active.
   target.innerHTML = `
     <div class="monitor-head"><h2>${modelLabel}</h2>
@@ -218,9 +239,10 @@ function drawMonitor(target, { before, after, reference, mode, modelLabel = t('m
         <button type="button" data-mode="time" aria-pressed="${mode === 'time'}">${t('volumeTime')}</button>
       </div>
     </div>
-    <canvas class="plot" role="img" aria-label="${mode === 'time' ? t('volumeTimeLabel') : t('flowVolumeLabel')}"></canvas>
-    <div class="legend">${curves.map(curve => `<span><i class="swatch ${curve.dashed ? 'dashed' : ''}" style="--curve:${curve.color}" aria-hidden="true"></i>${curve.label}</span>`).join('')}</div>
-    <dl class="stats" aria-label="${t('baselineMeasures')}">${stat('FEV₁',format(before.fev1),'L')}${stat('FVC',format(before.fvc),'L')}${stat('FEV₁/FVC',format(before.ratio),'')}${stat('PEF',format(before.pef,1),'L/s')}</dl>
+    <canvas class="plot" role="img" aria-label="${mode === 'time' ? t('volumeTimeLabel') : t('flowVolumeLabel')}" aria-describedby="curve-description"></canvas>
+    <p id="curve-description" class="curve-description visually-hidden">${curves.map(describeTrace).join(' ')}</p>
+    <div class="legend">${curves.map(curve => `<span><i class="swatch ${curve.line}" style="--curve:${curve.color}" aria-hidden="true"></i>${curve.label}</span>`).join('')}</div>
+    <dl class="stats" aria-label="${t('baselineMeasures')}">${stat('FEV₁',format(before.fev1),'L',before,'fev1')}${stat('FVC',format(before.fvc),'L',before,'fvc')}${stat('FEV₁/FVC',format(before.ratio),'',before,'ratio')}${stat('PEF',format(before.pef,1),'L/s',before,'pef')}</dl>
     <p class="hint">${before.valid ? t('validManeuver') : t('flawedManeuver')}</p>`;
   const canvas = target.querySelector('canvas');
   const redraw = () => drawChart(canvas, curves, mode, locale);
@@ -237,19 +259,19 @@ function drawMonitor(target, { before, after, reference, mode, modelLabel = t('m
   });
 }
 
-function spirometryTable(item, pair, post) {
-  const [fev1, fvc] = pair;
+function spirometryTable(item, before, after) {
   const rows = [
-    ['FEV₁','L',fev1,item.lln[0],item.predicted[0],post?.[0]],
-    ['FVC','L',fvc,item.lln[1],item.predicted[1],post?.[1]],
-    ['FEV₁/FVC','',fev1 / fvc,item.lln[2],null,post && post[0] / post[1]],
+    ['fev1','FEV₁','L',item.lln[0],item.predicted[0]],
+    ['fvc','FVC','L',item.lln[1],item.predicted[1]],
+    ['ratio','FEV₁/FVC','',item.lln[2],null],
   ];
-  return `<div class="table-wrap"><table>
-    <thead><tr><th scope="col">${t('measure')}</th><th scope="col">${t('baseline')}</th>${post ? `<th scope="col">${t('afterDrug')}</th>` : ''}<th scope="col">${t('lowerLimit')}</th><th scope="col">${t('predicted')}</th></tr></thead>
-    <tbody>${rows.map(([name,unit,before,lln,predicted,after]) => `<tr>
+  const value = (result, metric, unit) => num(format(result[metric]) + ' ' + unit) + qualityFlag(result,metric);
+  return `<div class="table-wrap" data-table-name="${t('testReport')}"><table>
+    <thead><tr><th scope="col">${t('measure')}</th><th scope="col">${t('baseline')}</th>${after ? `<th scope="col">${t('afterDrug')}</th>` : ''}<th scope="col">${t('lowerLimit')}</th><th scope="col">${t('predicted')}</th></tr></thead>
+    <tbody>${rows.map(([metric,name,unit,lln,predicted]) => `<tr>
       <th scope="row">${num(name)}</th>
-      <td>${num(format(before) + ' ' + unit)}</td>
-      ${post ? `<td>${num(format(after) + ' ' + unit)}</td>` : ''}
+      <td data-measure="${metric}">${value(before,metric,unit)}</td>
+      ${after ? `<td>${value(after,metric,unit)}</td>` : ''}
       <td>${num(format(lln) + ' ' + unit)}</td>
       <td>${predicted === null ? '—' : num(format(predicted) + ' ' + unit)}</td>
     </tr>`).join('')}</tbody>
@@ -258,7 +280,7 @@ function spirometryTable(item, pair, post) {
 
 function responseTable(item) {
   const response = bronchodilator(item.pre,item.post,item.predicted);
-  return `<div class="table-wrap"><table>
+  return `<div class="table-wrap" data-table-name="${t('responseResults')}"><table>
     <thead><tr><th scope="col">${t('measure')}</th><th scope="col">${t('volumeChange')}</th><th scope="col">${t('ofPredicted')}</th><th scope="col">${t('fromBaseline')}</th></tr></thead>
     <tbody>${response.indices.map((row,i) => `<tr><th scope="row">${i === 0 ? 'FEV₁' : 'FVC'}</th><td>${num(format(row.delta * 1000,0) + ' mL')}</td><td>${num(format(row.predictedPercent,1) + '%')}</td><td>${num(format(row.baselinePercent,1) + '%')}</td></tr>`).join('')}</tbody>
   </table></div><p class="hint">${t('responseSummary', {
@@ -268,12 +290,26 @@ function responseTable(item) {
     })}</p>`;
 }
 
+function refreshTableFocus() {
+  for (const wrapper of main.querySelectorAll('.table-wrap')) {
+    if (wrapper.scrollWidth > wrapper.clientWidth + 1) {
+      wrapper.tabIndex = 0;
+      wrapper.setAttribute('role','region');
+      wrapper.setAttribute('aria-label',t('scrollableTable', {name:wrapper.dataset.tableName}));
+    } else {
+      wrapper.removeAttribute('tabindex');
+      wrapper.removeAttribute('role');
+      wrapper.removeAttribute('aria-label');
+    }
+  }
+}
+
 function showLab(item) {
   if (item) Object.assign(lab, { caseId:item.id, artifact:item.artifact ?? 'none', showAfter:Boolean(item.post) });
   main.innerHTML = head(t('simulator'),t('simulatorDescription')) + labNav('curves') + `
     <div class="lab-grid">
       <div class="stack"><section class="monitor"></section><section class="panel context" id="lab-result"></section></div>
-      <aside class="panel control">
+      <aside class="panel control maneuver-controls">
         <h2>${t('maneuverSettings')}</h2>
         <label class="field">${t('examplePattern')}<select id="profile">${cases.map(c => `<option value="${c.id}"${c.id === lab.caseId ? ' selected' : ''}>${c.title}</option>`).join('')}</select></label>
         <label class="field">${t('maneuverQuality')}<select id="artifact">${Object.entries(artifactLabels).map(([id,label]) => `<option value="${id}"${id === lab.artifact ? ' selected' : ''}>${t(label)}</option>`).join('')}</select></label>
@@ -301,21 +337,25 @@ function showLab(item) {
     post.checked = Boolean(after);
     main.querySelector('#post-note').textContent = selected.post ? '' : t('noPostData');
     main.querySelector('#lab-case-link').innerHTML = button('#cases/' + selected.id, t('analyzeCase'));
-    const canCompare = after && before.valid;
+    const canCompare = after?.valid && before.valid;
     main.querySelector('#lab-result').innerHTML = `<h2>${selected.title}</h2>` +
-      spirometryTable(selected,[before.fev1,before.fvc],after ? selected.post : null) +
+      (!before.valid ? `<p class="hint">${t('artifactResult', {artifact:t(artifactLabels[before.artifact])})}</p>` : '') +
+      spirometryTable(selected,before,after) +
       (canCompare ? responseTable(selected) : '') +
       (!before.valid ? `<p class="hint">${t('compareOnlyComplete')}</p>` : '');
     drawMonitor(monitor, { before, after, reference, mode:lab.mode }, mode => {
       lab.mode = mode;
       display();
     });
+    refreshTableFocus();
   }
   scenario.addEventListener('change', () => {
     lab.caseId = scenario.value;
     const selected = cases.find(c => c.id === scenario.value);
     lab.artifact = quality.value = selected.artifact ?? 'none';
     lab.showAfter = Boolean(selected.post);
+    lastRoute = '#lab/' + selected.id;
+    history.replaceState(history.state, '', lastRoute);
     display();
   });
   quality.addEventListener('change', () => { lab.artifact = quality.value; display(); });
@@ -388,13 +428,14 @@ function showCase(item) {
   const before = maneuver(item.pre,item.shape,item.artifact);
   const after = item.post ? maneuver(item.post,item.postShape ?? item.shape) : null;
   main.innerHTML = head(caseName(item), item.ages + ' · ' + t('fictionalCase'), `<a class="back" href="#cases">${t('backToCases')}</a>`) + `
+    <button class="btn case-question-jump" type="button" data-focus-target="case-quiz">${t('jumpToCaseStep')}</button>
     <div class="read-grid">
       <div class="stack">
         <section class="panel context"><h2>${t('history')}</h2><p>${item.story}</p></section>
         <section class="monitor"></section>
         <section class="panel context">
           <h2>${t('testReport')}</h2>
-          ${spirometryTable(item,[before.fev1,before.fvc],item.post)}
+          ${spirometryTable(item,before,after)}
           <div id="case-extra"></div>
         </section>
       </div>
@@ -419,9 +460,10 @@ function showCase(item) {
     if (finished) {
       const next = cases[cases.indexOf(item)+1];
       quiz.innerHTML = `<span class="pill">${item.tag}</span><h2>${item.title}</h2><p>${item.assessment}</p>
-        ${after ? responseTable(item) : ''}<div class="actions">
+        ${before.valid && after?.valid ? responseTable(item) : ''}<div class="actions">
         <button class="btn" type="button" data-restart>${t('restartCase')}</button>
         ${button('#lab/' + item.id,t('practiceCurve'))}${button(next ? '#cases/' + next.id : '#cases',next ? t('nextCase') : t('allCases'),true)}</div>`;
+      refreshTableFocus();
       return;
     }
 
@@ -441,15 +483,14 @@ function showCase(item) {
       state.answer = Number(option.dataset.answer);
       showAnswer(state.answer);
     } else if (event.target.closest('[data-next]')) {
-      state.step += 1;
+      state.step = progress.advanceCase(item.id, state.step + 1, stages.length);
       state.answer = undefined;
-      saveCases();
       updateCase();
       quiz.querySelector('h2').tabIndex = -1;
       quiz.querySelector('h2').focus();
     } else if (event.target.closest('[data-restart]')) {
       Object.assign(state,{ step:0, answer:undefined });
-      saveCases();
+      progress.restartCase(item.id);
       updateCase();
       quiz.querySelector('h2').focus();
     }
@@ -459,7 +500,7 @@ function showCase(item) {
 }
 
 function route(moveFocus = false, preserveState = false) {
-  if (location.hash === '#main' && !preserveState) {
+  if (location.hash === '#main' && main.childElementCount > 0 && !preserveState) {
     main.focus();
     return;
   }
@@ -491,6 +532,7 @@ function route(moveFocus = false, preserveState = false) {
     case 'sources': main.innerHTML = head(t('sources'),t('sourcesDescription')) + '<section class="panel">' + sourceList(Object.keys(references)) + '</section>'; break;
     default: home();
   }
+  refreshTableFocus();
   if (moveFocus) {
     window.scrollTo(0,0);
     main.focus({preventScroll:true});
@@ -500,7 +542,7 @@ function route(moveFocus = false, preserveState = false) {
 languageToggle.addEventListener('click', () => {
   const openDetails = [...main.querySelectorAll('details')].map(details => details.open);
   locale = locale === 'en' ? 'fa' : 'en';
-  try { localStorage.setItem(languageKey, locale); }
+  try { storage?.setItem(languageKey, locale); }
   catch { /* Apply the language for this session even when storage is unavailable. */ }
   applyLocale();
   route(false, true);
@@ -508,5 +550,35 @@ languageToggle.addEventListener('click', () => {
     details.open = openDetails[index] === true;
   });
 });
+
+document.querySelector('.skip').addEventListener('click', event => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  main.focus();
+});
+main.addEventListener('click', event => {
+  const control = event.target.closest('[data-focus-target]');
+  if (!control) return;
+  const region = document.getElementById(control.dataset.focusTarget);
+  const heading = region?.querySelector('h2');
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus({preventScroll:true});
+  region.scrollIntoView({block:'start'});
+});
+window.addEventListener('storage', event => {
+  if (event.storageArea !== storage || !isProgressKey(event.key)) return;
+  const previous = complete;
+  const changedCases = loadProgress();
+  const changedLessons = previous.size !== complete.size || [...complete].some(id => !previous.has(id));
+  const [page, id] = lastRoute.slice(1).split('/');
+  const changedCurrentLesson = page === 'course' && id && previous.has(id) !== complete.has(id);
+  if ((changedLessons && (!page || page === 'home' || (page === 'course' && !id))) || changedCurrentLesson ||
+      (page === 'cases' && (id ? changedCases.has(id) : changedCases.size > 0))) {
+    route(false, true);
+  }
+});
+window.addEventListener('resize', refreshTableFocus);
+document.fonts?.ready.then(refreshTableFocus);
 window.addEventListener('hashchange', () => route(true));
 route();

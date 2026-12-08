@@ -76,6 +76,8 @@ const messages = {
   lessonSources: ['منابع این درس', 'Lesson references'],
   allLessons: ['→ همه درس‌ها', '← All lessons'],
   selfCheck: ['خودآزمایی', 'Self-check'],
+  jumpToQuiz: ['رفتن به خودآزمایی', 'Jump to the self-check'],
+  jumpToCaseStep: ['رفتن به سؤال این مرحله', 'Jump to the current question'],
   previousLesson: ['→ درس قبلی', '← Previous lesson'],
   nextLesson: ['درس بعدی ←', 'Next lesson →'],
   solveCases: ['حل کیس‌های بالینی ←', 'Work through clinical cases →'],
@@ -100,6 +102,18 @@ const messages = {
     'Flow–volume curve, with expiration above the axis and inspiration below',
   ],
   baselineMeasures: ['مقادیر مانور پایه', 'Baseline maneuver measurements'],
+  qualityAcceptable: ['قابل قبول در نمونه', 'Acceptable in this example'],
+  qualityUnacceptable: ['غیرقابل قبول', 'Unacceptable'],
+  qualityUnusable: ['غیرقابل استفاده', 'Unusable'],
+  artifactResult: [
+    'اعداد خام این مانور برای مقایسه آموزشی نمایش داده می‌شوند. خطا در مانور فعلی «{artifact}» است.',
+    'These raw values are for comparison. The current maneuver has this artifact: {artifact}.',
+  ],
+  chartTraceSummary: [
+    '{trace}. حجم بازدمی اجباری در ثانیهٔ اول {fev}، ظرفیت حیاتی اجباری {fvc} و نسبت این دو {ratio}.',
+    '{trace}. Forced expiratory volume in one second {fev}, forced vital capacity {fvc}, and their ratio {ratio}.',
+  ],
+  chartMeasurementWithQuality: ['{reading} ({status})', '{reading} ({status})'],
   validManeuver: [
     'اعداد بالا مربوط به مانور پایه‌اند. شکل منحنی‌ها با مدل آموزشی تولید شده است.',
     'The values above are from the baseline maneuver. An educational model generates the curves.',
@@ -115,6 +129,8 @@ const messages = {
   volumeChange: ['تغییر حجم', 'Volume change'],
   ofPredicted: ['از پیش‌بینی', 'Of predicted'],
   fromBaseline: ['از پایه', 'From baseline'],
+  responseResults: ['مقایسه پس از گشادکنندهٔ برونش', 'Bronchodilator response comparison'],
+  scrollableTable: ['{name}، قابل پیمایش افقی', '{name}, horizontally scrollable'],
   responseSummary: [
     'پاسخ ERS/ATS ({predicted} از پیش‌بینی) {ers} · معیار تغییرپذیری GINA در بالغ ({percent} و {volume} از پایه) {gina}.',
     'ERS/ATS response criterion ({predicted} of predicted) {ers} · GINA adult variability criterion ({percent} and {volume} from baseline) {gina}.',

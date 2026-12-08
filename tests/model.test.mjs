@@ -42,8 +42,33 @@ test('early termination lowers FVC and leaves the trace open', () => {
   close(early.fev1, base.fev1);
   assert.ok(early.ratio > base.ratio && early.endedEarly);
   assert.deepEqual(early.inspiration,[]);
-  for (const artifact of Object.keys(artifacts).filter(id => id !== 'none')) {
-    assert.equal(maneuver([3,4.1],'normal',artifact).valid,false);
+});
+
+test('maneuver artifacts report the quality of each measurement independently', () => {
+  const expected = {
+    none: { fev1:'acceptable', fvc:'acceptable', ratio:'acceptable', pef:'acceptable' },
+    early: { fev1:'acceptable', fvc:'unacceptable', ratio:'unusable', pef:'acceptable' },
+    cough: { fev1:'unusable', fvc:'acceptable', ratio:'unusable', pef:'unusable' },
+    slow: { fev1:'unusable', fvc:'unusable', ratio:'unusable', pef:'unusable' },
+  };
+  for (const artifact of Object.keys(artifacts)) {
+    const result = maneuver([3,4.1],'normal',artifact);
+    assert.equal(result.artifact,artifact);
+    assert.deepEqual(result.quality,expected[artifact]);
+    assert.equal(result.valid,artifact === 'none');
+  }
+});
+
+test('the simulated slow start exceeds the back-extrapolated volume limit', () => {
+  for (const item of cases) {
+    const { fvc, pef, samples } = maneuver(item.pre,item.shape,'slow');
+    const peak = samples.find(point => point.flow === pef);
+    const timeZero = peak.time - peak.volume / pef;
+    const firstAfter = samples.findIndex(point => point.time > timeZero);
+    assert.ok(firstAfter > 0, item.id);
+    // The sample before the tangent crosses the time axis gives a lower bound for BEV.
+    assert.ok(samples[firstAfter - 1].volume > Math.max(0.1, 0.05 * fvc), item.id);
+    close(fvc,item.pre[1]);
   }
 });
 
