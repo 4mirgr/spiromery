@@ -308,7 +308,6 @@ function showLab(item) {
   if (item) Object.assign(lab, { caseId:item.id, artifact:item.artifact ?? 'none', showAfter:Boolean(item.post) });
   main.innerHTML = head(t('simulator'),t('simulatorDescription')) + labNav('curves') + `
     <div class="lab-grid">
-      <div class="stack"><section class="monitor"></section><section class="panel context" id="lab-result"></section></div>
       <aside class="panel control maneuver-controls">
         <h2>${t('maneuverSettings')}</h2>
         <label class="field">${t('examplePattern')}<select id="profile">${cases.map(c => `<option value="${c.id}"${c.id === lab.caseId ? ' selected' : ''}>${c.title}</option>`).join('')}</select></label>
@@ -318,6 +317,7 @@ function showLab(item) {
         <p class="hint" id="post-note"></p>
         <div class="actions" id="lab-case-link"></div>
       </aside>
+      <div class="stack lab-output"><section class="monitor"></section><section class="panel context" id="lab-result"></section></div>
     </div>`;
 
   const scenario = main.querySelector('#profile');
@@ -367,16 +367,16 @@ function showLab(item) {
 function showVolumes() {
   main.innerHTML = head(t('lungVolumeTitle'),t('lungVolumeDescription')) + labNav('volumes') + `
     <div class="lab-grid">
-      <section class="panel volume-panel context">
+      <aside class="panel control"><h2>${t('sampleVolumes')}</h2><div class="volume-fields">${volumeFields.map(([key,label,name]) =>
+        `<label>${t(name)} (${label}) <output for="v-${key}"></output><input type="range" id="v-${key}" data-volume="${key}" min="0.2" max="${key === 'tv' ? '1.2' : '4.5'}" step="0.1" value="${volumes[key]}"></label>`
+      ).join('')}</div><div class="actions"><button class="btn" type="button" id="reset-volumes">${t('reset')}</button>${button('#course/volumes',t('volumeLesson'))}</div></aside>
+      <section class="panel volume-panel context lab-output">
         <h2>${t('volumeComponents')}</h2>
         <div class="volume-plot-wrap"><canvas class="volume-plot" role="img" aria-label="${t('breathingGraph')}"></canvas></div>
         <dl class="stats" id="volume-stats"></dl>
         <ul><li>${t('inspiratoryCapacity')} ${num('IC = IRV + TV')}</li><li>${t('functionalResidualCapacity')} ${num('FRC = ERV + RV')}</li><li>${t('vitalCapacity')} ${num('VC = IRV + TV + ERV')}</li><li>${t('totalLungCapacity')} ${num('TLC = VC + RV')}</li></ul>
         <p>${t('staticVolumes')}</p>
       </section>
-      <aside class="panel control"><h2>${t('sampleVolumes')}</h2><div class="volume-fields">${volumeFields.map(([key,label,name]) =>
-        `<label>${t(name)} (${label}) <output for="v-${key}"></output><input type="range" id="v-${key}" data-volume="${key}" min="0.2" max="${key === 'tv' ? '1.2' : '4.5'}" step="0.1" value="${volumes[key]}"></label>`
-      ).join('')}</div><div class="actions"><button class="btn" type="button" id="reset-volumes">${t('reset')}</button>${button('#course/volumes',t('volumeLesson'))}</div></aside>
     </div>`;
   const inputs = [...main.querySelectorAll('[data-volume]')];
   const canvas = main.querySelector('.volume-plot');
