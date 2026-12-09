@@ -41,7 +41,7 @@ const copyByLocale = {
   },
 };
 
-function escapeHtml(value) {
+export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, character => htmlEntities[character]);
 }
 
@@ -127,7 +127,7 @@ function renderContent(session, glossary, heading, locale, courseLink) {
     </div>`;
 }
 
-export function renderNotebook(target, sessions, glossary, requestedId, locale = 'fa') {
+export function renderNotebook(target, sessions, glossary, requestedId, locale = 'fa', appendix) {
   const english = locale === 'en';
   const brand = createTranslator(locale)('appTitle');
   const copy = english ? copyByLocale.en : copyByLocale.fa;
@@ -153,6 +153,7 @@ export function renderNotebook(target, sessions, glossary, requestedId, locale =
               <span class="notebook-number">${number.format(index + 1)}</span>
               <span>${show(session.title)}</span>
             </a></li>`).join('')}
+            ${appendix ? `<li><a href="#notebook/workshops"${requestedId === 'workshops' ? ' aria-current="location"' : ''}>${appendix.title}</a></li>` : ''}
           </ol>
         </nav>
         <div class="notebook-chapters">
@@ -167,6 +168,7 @@ export function renderNotebook(target, sessions, glossary, requestedId, locale =
               ${renderContent(session, glossary, 'h3', locale, true)}
             </article>
           `).join('')}
+          ${appendix?.html ?? ''}
           <section class="notebook-glossary" aria-labelledby="notebook-glossary-title">
             <h2 id="notebook-glossary-title">${copy.glossary}</h2>
             <ul>${terms.map(key => `<li>${renderTerm(key, glossary, locale)}</li>`).join('')}</ul>

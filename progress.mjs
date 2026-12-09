@@ -6,6 +6,10 @@ export function isProgressKey(key) {
   return key === null || key?.startsWith(prefix) || Object.values(legacyKeys).includes(key);
 }
 
+export function isWorkshopProgressKey(key, id) {
+  return key === null || (id ? key === recordKey('workshop', id) : key?.startsWith(recordKey('workshop', '')));
+}
+
 export function createProgressStore(storage) {
   const localChanges = new Map();
 
@@ -42,6 +46,30 @@ export function createProgressStore(storage) {
     return Number.isInteger(step) && step > 0 && step <= maxStep ? step : 0;
   }
 
+  function workshopRecord(item) {
+    let saved;
+    try { saved = JSON.parse(read(recordKey('workshop', item.id))); }
+    catch { /* Start a fresh exercise if this record is unreadable. */ }
+    const records = [];
+    for (const [index, step] of item.steps.entries()) {
+      const raw = saved?.[index];
+      if (!raw || typeof raw !== 'object') break;
+      const calculation = typeof raw.calculation === 'number' && Number.isFinite(raw.calculation)
+        ? raw.calculation : null;
+      const ready = !step.calculation || calculationMatches(step.calculation, calculation);
+      const attempts = ready && Array.isArray(raw.attempts) ? [...new Set(raw.attempts.filter(
+        option => Number.isInteger(option) && option >= 0 && option < step.choices.length,
+      ))] : [];
+      const advanced = raw.advanced === true && attempts.at(-1) === step.correct;
+      const missedCalculation = step.calculation && Number.isFinite(raw.missedCalculation) &&
+        !calculationMatches(step.calculation, raw.missedCalculation) ? raw.missedCalculation : null;
+      records.push({ calculation, missedCalculation, attempts, advanced });
+      if (!advanced) break;
+    }
+    const step = records.filter(record => record.advanced).length;
+    return { records, step };
+  }
+
   return {
     completedLessons(ids) {
       const legacy = readLegacy('lesson');
@@ -55,5 +83,31 @@ export function createProgressStore(storage) {
       return next;
     },
     restartCase(id) { write(recordKey('case', id), '0'); },
+    workshopRecord,
+    updateWorkshop(item, index, action, value) {
+      const state = workshopRecord(item);
+      const step = item.steps[index];
+      if (state.step !== index || !step) return state;
+      const current = state.records[index] ?? { calculation:null, attempts:[], advanced:false };
+      if (action === 'calculate' && step.calculation && Number.isFinite(value) &&
+          !calculationMatches(step.calculation, current.calculation)) {
+        current.calculation = value;
+        if (!calculationMatches(step.calculation, value)) current.missedCalculation = value;
+      } else if (action === 'choose' && Number.isInteger(value) && step.choices[value] &&
+                 (!step.calculation || calculationMatches(step.calculation, current.calculation))) {
+        current.attempts = current.attempts.filter(option => option !== value).concat(value);
+      } else if (action === 'advance' && current.attempts.at(-1) === step.correct) {
+        current.advanced = true;
+      } else return state;
+      state.records[index] = current;
+      write(recordKey('workshop', item.id), JSON.stringify(state.records));
+      return workshopRecord(item);
+    },
+    restartWorkshop(id) { write(recordKey('workshop', id), '[]'); },
   };
+}
+
+export function calculationMatches(calculation, value) {
+  return Number.isFinite(value) &&
+    Math.abs(value - calculation.answer) <= calculation.tolerance + Number.EPSILON * Math.max(1, Math.abs(value));
 }

@@ -1,5 +1,5 @@
-import { cases as faCases } from './cases.mjs';
-import { cases as enCases, caseLabels as enCaseLabels } from './cases.en.mjs';
+import { cases as faCases, caseMistakes as faMistakes } from './cases.mjs';
+import { cases as enCases, caseMistakes as enMistakes, caseLabels as enCaseLabels } from './cases.en.mjs';
 import * as faCourse from './curriculum.mjs';
 import * as enCourse from './curriculum.en.mjs';
 import { bronchodilator, lungVolumes, maneuver } from './model.mjs';
@@ -8,7 +8,8 @@ import * as faNotebook from './lesson-notes.mjs';
 import * as enNotebook from './lesson-notes.en.mjs';
 import { createTranslator } from './locale.mjs';
 import { expandTerms, renderNotebook, renderSessionContent } from './notebook.mjs';
-import { createProgressStore, isProgressKey } from './progress.mjs';
+import { createProgressStore, isProgressKey, isWorkshopProgressKey } from './progress.mjs';
+import { workshops, workshopList, showWorkshop, workshopAppendix } from './workshop.mjs';
 
 const main = document.querySelector('main');
 const languageKey = 'gerami.spirometry.language';
@@ -104,7 +105,7 @@ function home() {
     </section>
     <div class="meta-strip">
       <div><strong>${t('lessonCount', {count:numberLabel(lessons.length)})}</strong><span>${t('scope')}</span></div>
-      <div><strong>${t('caseCount', {count:numberLabel(cases.length)})}</strong><span>${t('stagedFeedback')}</span></div>
+      <div><strong>${t('caseCount', {count:numberLabel(cases.length + workshops.length)})}</strong><span>${t('stagedFeedback')}</span></div>
       <div><strong>ATS/ERS</strong><span>${t('guidance')}</span></div>
     </div>
     <div class="section-head"><div><h2>${t('learningPath')}</h2><p>${t('pathDescription')}</p></div><a href="#course">${t('browseLessons')}</a></div>
@@ -135,7 +136,7 @@ function options(quiz, selected, renderText = text => text) {
   ).join('')}</div><div class="feedback" role="status" hidden></div>`;
 }
 
-function answerQuiz(container, quiz, answer, renderText) {
+function answerQuiz(container, quiz, answer, renderText, mistakes) {
   const correct = quiz[2] === answer;
   for (const option of container.querySelectorAll('[data-answer]')) {
     option.setAttribute('aria-pressed', String(Number(option.dataset.answer) === answer));
@@ -144,7 +145,8 @@ function answerQuiz(container, quiz, answer, renderText) {
   feedback.classList.toggle('try', !correct);
   feedback.hidden = false;
   if (correct && renderText) feedback.innerHTML = t('correct') + renderText(quiz[3]);
-  else feedback.textContent = correct ? t('correct') + quiz[3] : t('retry');
+  else feedback.textContent = correct ? t('correct') + quiz[3]
+    : mistakes ? t('reconsider') + mistakes[answer] : t('retry');
   return correct;
 }
 
@@ -226,6 +228,13 @@ function describeTrace(curve) {
   });
 }
 
+function metricKey() {
+  const measures = [['FEV₁','forcedOneSecond'], ['FVC','forcedCapacity'], ['PEF','peakFlow']];
+  return `<details class="metric-key"><summary>${t('namesOfMeasures')}</summary><ul>${measures.map(
+    ([short, key]) => `<li><bdi dir="ltr">${short}</bdi> · ${t(key)}</li>`,
+  ).join('')}</ul></details>`;
+}
+
 function drawMonitor(target, { before, after, reference, mode, modelLabel = t('maneuverCurve') }, onMode) {
   const curves = [];
   if (reference) curves.push({ ...reference,color:colors.reference,label:t('normalReference'),line:'dotted',dash:[2,5] });
@@ -243,7 +252,7 @@ function drawMonitor(target, { before, after, reference, mode, modelLabel = t('m
     <p id="curve-description" class="curve-description visually-hidden">${curves.map(describeTrace).join(' ')}</p>
     <div class="legend">${curves.map(curve => `<span><i class="swatch ${curve.line}" style="--curve:${curve.color}" aria-hidden="true"></i>${curve.label}</span>`).join('')}</div>
     <dl class="stats" aria-label="${t('baselineMeasures')}">${stat('FEV₁',format(before.fev1),'L',before,'fev1')}${stat('FVC',format(before.fvc),'L',before,'fvc')}${stat('FEV₁/FVC',format(before.ratio),'',before,'ratio')}${stat('PEF',format(before.pef,1),'L/s',before,'pef')}</dl>
-    <p class="hint">${before.valid ? t('validManeuver') : t('flawedManeuver')}</p>`;
+    <p class="hint">${before.valid ? t('validManeuver') : t('flawedManeuver')}</p>${metricKey()}`;
   const canvas = target.querySelector('canvas');
   const redraw = () => drawChart(canvas, curves, mode, locale);
   chartCleanup?.();
@@ -275,7 +284,7 @@ function spirometryTable(item, before, after) {
       <td>${num(format(lln) + ' ' + unit)}</td>
       <td>${predicted === null ? '—' : num(format(predicted) + ' ' + unit)}</td>
     </tr>`).join('')}</tbody>
-  </table></div>`;
+  </table></div>${metricKey()}`;
 }
 
 function responseTable(item) {
@@ -408,14 +417,15 @@ function showVolumes() {
 }
 
 const faCaseLabels = [
-  'ارزیابی پایه', 'خس‌خس متغیر', 'سیگار و تنگی نفس پیشرونده', 'سرفه خشک و کراکل', 'تفسیر دوباره FVC پایین',
+  'ارزیابی پایه', 'خس‌خس متغیر', 'سیگار و تنگی نفس پیشرونده', 'سرفه خشک و کراکل', 'ظرفیت حیاتی اجباری پایین (Low forced vital capacity)',
   'خس‌خس همراه کراکل', 'مانورهای ناهماهنگ', 'استریدور فعالیتی', 'تنگی نفس خفیف در سالمندی',
   'افت اشباع در راه رفتن', 'ارتوپنه و سرفه ضعیف', 'تنگی نفس فعالیتی و اضافه‌وزن',
 ];
 const caseName = item => (locale === 'en' ? enCaseLabels : faCaseLabels)[cases.indexOf(item)];
 
 function caseList() {
-  main.innerHTML = head(t('clinicalCases'),t('clinicalCasesDescription')) + `
+  main.innerHTML = head(t('clinicalCases'),t('clinicalCasesDescription')) + workshopList(locale, progress) + `
+    <div class="section-head"><h2>${t('shortCases')}</h2></div>
     <div class="cards">${cases.map((item,i) => `<a class="card" href="#cases/${item.id}">
       <span class="eyebrow">${t('caseNumber', {index:numberLabel(i+1),age:item.ages})}</span>
       <h3>${caseName(item)}</h3><p>${item.story}</p><span class="card-link">${t(caseProgress.get(item.id)?.step === stages.length ? 'reviewAnswer' : 'solveCase')}</span>
@@ -475,7 +485,8 @@ function showCase(item) {
     if (state.answer !== undefined) showAnswer(state.answer);
   }
   function showAnswer(answer) {
-    quiz.querySelector('[data-next]').hidden = !answerQuiz(quiz,item.questions[state.step],answer);
+    const mistakes = (locale === 'en' ? enMistakes : faMistakes)[item.id][state.step];
+    quiz.querySelector('[data-next]').hidden = !answerQuiz(quiz,item.questions[state.step],answer,undefined,mistakes);
   }
   quiz.addEventListener('click', event => {
     const option = event.target.closest('[data-answer]');
@@ -509,7 +520,7 @@ function route(moveFocus = false, preserveState = false) {
   if (location.hash !== '#main') lastRoute = location.hash;
   const [page, id] = lastRoute.slice(1).split('/');
   for (const link of document.querySelectorAll('[data-nav]')) {
-    if (link.dataset.nav === (page || 'home')) link.setAttribute('aria-current','page');
+    if (link.dataset.nav === (page === 'workshop' ? 'cases' : page || 'home')) link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
   }
   const lesson = lessons.find(entry => entry.id === id);
@@ -518,11 +529,18 @@ function route(moveFocus = false, preserveState = false) {
     case 'course': lesson ? showLesson(lesson) : course(); break;
     case 'lab': id === 'volumes' ? showVolumes() : showLab(preserveState ? undefined : item); break;
     case 'cases': item ? showCase(item) : caseList(); break;
+    case 'workshop': {
+      const report = workshops.find(entry => entry.id === id);
+      if (report) showWorkshop(main, report, locale, progress, sourceList);
+      else caseList();
+      break;
+    }
     case 'notebook': {
-      renderNotebook(main, sessions, glossary, id, locale);
+      renderNotebook(main, sessions, glossary, id, locale, workshopAppendix(locale, sourceList));
       const session = sessions.find(entry => entry.id === id);
-      if (session && !preserveState) {
-        const chapter = document.getElementById('notebook-session-' + session.id);
+      if ((session || id === 'workshops') && !preserveState) {
+        refreshTableFocus();
+        const chapter = document.getElementById(session ? 'notebook-session-' + session.id : 'notebook-workshops');
         chapter.focus({ preventScroll:true });
         chapter.scrollIntoView({ block:'start' });
         return;
@@ -573,8 +591,10 @@ window.addEventListener('storage', event => {
   const changedLessons = previous.size !== complete.size || [...complete].some(id => !previous.has(id));
   const [page, id] = lastRoute.slice(1).split('/');
   const changedCurrentLesson = page === 'course' && id && previous.has(id) !== complete.has(id);
+  const workshopChanged = (page === 'workshop' || (page === 'cases' && !id)) &&
+    isWorkshopProgressKey(event.key, id);
   if ((changedLessons && (!page || page === 'home' || (page === 'course' && !id))) || changedCurrentLesson ||
-      (page === 'cases' && (id ? changedCases.has(id) : changedCases.size > 0))) {
+      workshopChanged || (page === 'cases' && (id ? changedCases.has(id) : changedCases.size > 0))) {
     route(false, true);
   }
 });
